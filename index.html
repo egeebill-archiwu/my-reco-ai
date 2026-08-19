@@ -324,31 +324,34 @@
         <button class="btn-close-modal" id="closeModalBtn"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="modal-body">
-        <p>本專案採用 <strong>Google Gemini 1.5 Flash API</strong> 直接在瀏覽器端進行高精準度的語音轉譯、說話者識別與 AI 會議摘要。這對個人使用是 <strong>完全免費</strong> 的。</p>
+        <p>本專案採用 <strong>Google Gemini API</strong> 直接在瀏覽器端進行高精準度的語音轉譯、說話者識別與 AI 會議摘要。這對個人使用是 <strong>完全免費</strong> 的。</p>
         
         <div class="form-group">
           <label for="apiKeyInput">Gemini API Key：</label>
-          <input type="password" id="apiKeyInput" placeholder="請貼上您的 AI Studio API 金鑰 (AIzaSy...)">
+          <input type="password" id="apiKeyInput" placeholder="請貼上您的 API 金鑰 (AIzaSy...)">
           <p class="help-text">金鑰僅會儲存在您的瀏覽器本地 `localStorage`，不會被上傳到任何第三方伺服器，安全且保密。</p>
         </div>
 
         <div class="form-group">
           <label for="modelSelect">選擇 Gemini 模型：</label>
           <select id="modelSelect">
-            <option value="gemini-1.5-flash">Gemini 1.5 Flash (推薦 - 每日 1500 次免費額度)</option>
-            <option value="gemini-2.5-flash">Gemini 2.5 Flash (每日 20 次免費額度限制)</option>
-            <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite (每日 1500 次免費額度)</option>
+            <option value="gemini-1.5-flash">Gemini 1.5 Flash (推薦 - 穩定成熟、每日 1500 次免費額度)</option>
+            <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (最新極速 - 每日 1500 次免費額度)</option>
+            <option value="gemini-2.0-flash">Gemini 2.0 Flash (次世代即時多模態)</option>
+            <option value="gemini-2.5-flash">Gemini 2.5 Flash (高品質最新旗艦)</option>
+            <option value="gemini-1.5-pro">Gemini 1.5 Pro (深度推理、複雜會議分析)</option>
+            <option value="gemini-2.5-pro">Gemini 2.5 Pro (最高智慧旗艦推理)</option>
           </select>
-          <p class="help-text">若遇到 429 額度超限錯誤，建議更換為 Gemini 1.5 Flash 或 2.5 Flash-Lite 以享有更高的每日免費額度。</p>
+          <p class="help-text">若遇到額度超限 (429 錯誤)，建議使用 <strong>Gemini 1.5 Flash</strong> 或 <strong>3.5 Flash-Lite</strong>（享有每日 1,500 次高額度）。</p>
         </div>
 
         <div class="guide-banner">
           <h4>如何取得免費的 Gemini API Key？</h4>
           <ol>
-            <li>點擊前往 <a href="https://aistudio.google.com/" target="_blank">Google AI Studio <i class="fa-solid fa-up-right-from-square"></i></a>。</li>
-            <li>登入您的 Google 帳號。</li>
-            <li>點擊左上角的 <strong>"Get API key"</strong> 按鈕。</li>
-            <li>建立並複製您的 API Key，然後貼在上方輸入框中保存。</li>
+            <li>推薦直接前往 <a href="https://aistudio.google.com/" target="_blank">Google AI Studio <i class="fa-solid fa-up-right-from-square"></i></a>（免複雜設定、支援最高免費額度）。</li>
+            <li>登入 Google 帳號後，點擊 <strong>"Get API key"</strong> 並建立金鑰。</li>
+            <li>複製金鑰並貼至上方儲存即可。</li>
+            <li><em>註：若使用 Google Cloud Console (GCP) 申請的金鑰，請務必確認專案中已啟用「Generative Language API」。</em></li>
           </ol>
         </div>
       </div>

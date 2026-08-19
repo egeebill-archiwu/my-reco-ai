@@ -144,7 +144,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       // 第一次使用，主動彈出設定框
       showSettingsModal();
     }
-    const savedModel = localStorage.getItem('gemini_model');
+    let savedModel = localStorage.getItem('gemini_model');
+    // 自動相容升級已淘汰/舊版模型名稱
+    if (savedModel === 'gemini-2.5-flash-lite') {
+      savedModel = 'gemini-3.5-flash-lite';
+      localStorage.setItem('gemini_model', 'gemini-3.5-flash-lite');
+    }
     if (savedModel && el.modelSelect) {
       el.modelSelect.value = savedModel;
     }
@@ -1695,11 +1700,28 @@ async function triggerTranscription() {
     showToast(`語音轉譯失敗：${err.message}`, 'error');
 
     let helpTip = '';
-    if (err.message.includes('429') || err.message.toLowerCase().includes('quota')) {
+    const errMsg = (err.message || '').toLowerCase();
+    if (err.message.includes('404') || err.message.includes('NOT_FOUND') || errMsg.includes('no longer available') || errMsg.includes('not found')) {
       helpTip = `
-        <div style="margin-top: 14px; padding: 10px; background: rgba(56, 189, 248, 0.1); border: 1px dashed rgba(56, 189, 248, 0.3); border-radius: 6px; text-align: left; font-size: 0.85rem; color: #38bdf8; line-height: 1.5;">
+        <div style="margin-top: 14px; padding: 12px; background: rgba(239, 68, 68, 0.1); border: 1px dashed rgba(239, 68, 68, 0.4); border-radius: 8px; text-align: left; font-size: 0.85rem; color: #f87171; line-height: 1.6;">
+          <i class="fa-solid fa-triangle-exclamation"></i> <strong>模型無法使用或已停用 (404 錯誤)：</strong>
+          <br>您目前選擇的模型代號已被 Google 官方停用或不支援此金鑰。
+          <br>👉 請點選右上角 <strong>齒輪設定 ⚙️</strong>，將模型切換為 <strong>Gemini 1.5 Flash</strong> 或 <strong>Gemini 3.5 Flash-Lite</strong>（每日 1500 次免費額度），儲存後再按下方按鈕重新嘗試。
+        </div>
+      `;
+    } else if (err.message.includes('403') || err.message.includes('API_KEY_INVALID') || err.message.includes('PERMISSION_DENIED') || errMsg.includes('generative language api has not been used')) {
+      helpTip = `
+        <div style="margin-top: 14px; padding: 12px; background: rgba(245, 158, 11, 0.1); border: 1px dashed rgba(245, 158, 11, 0.4); border-radius: 8px; text-align: left; font-size: 0.85rem; color: #fbbf24; line-height: 1.6;">
+          <i class="fa-solid fa-key"></i> <strong>API 金鑰權限提示 (403 錯誤)：</strong>
+          <br>若您是透過 <strong>Google Cloud Platform (GCP)</strong> 申請的金鑰，請確認 GCP 專案中已啟用 <strong>"Generative Language API"</strong>，且金鑰未設定阻擋瀏覽器呼叫的 API 限制。
+          <br>💡 最推薦直接前往 <a href="https://aistudio.google.com/" target="_blank" style="color:#60a5fa; text-decoration:underline;">Google AI Studio</a> 免費建立專屬金鑰，最穩定且支援最高每日 1,500 次免費額度。
+        </div>
+      `;
+    } else if (err.message.includes('429') || errMsg.includes('quota') || errMsg.includes('resource_exhausted')) {
+      helpTip = `
+        <div style="margin-top: 14px; padding: 12px; background: rgba(56, 189, 248, 0.1); border: 1px dashed rgba(56, 189, 248, 0.3); border-radius: 8px; text-align: left; font-size: 0.85rem; color: #38bdf8; line-height: 1.6;">
           <i class="fa-solid fa-lightbulb"></i> <strong>提示：</strong>您遇到了 Google Gemini API 的額度超限限制 (429 錯誤)。
-          <br>如果您在設定中選擇了 <strong>Gemini 2.5 Flash</strong>，請點選右上角齒輪設定，將模型改為 <strong>Gemini 1.5 Flash</strong> 或 <strong>2.5 Flash-Lite</strong>（它們每日提供 1500 次免費額度，而 2.5 Flash 僅有 20 次限制）。或者您也可以嘗試更換 API Key 或稍後再試。
+          <br>若在設定中選擇了 <strong>Gemini 2.5 Flash</strong>，請點選右上角齒輪設定，將模型改為 <strong>Gemini 1.5 Flash</strong> 或 <strong>Gemini 3.5 Flash-Lite</strong>（每日 1500 次免費額度），或稍候再試。
         </div>
       `;
     }
@@ -1911,7 +1933,14 @@ async function triggerSummaryGeneration(showAlert = true) {
 
   } catch (err) {
     console.error('摘要生成錯誤:', err);
-    el.aiSummaryText.innerHTML = `<p style="color:var(--status-danger)">摘要生成錯誤：${err.message}</p>`;
+    let extraTip = '';
+    const errMsg = (err.message || '').toLowerCase();
+    if (err.message.includes('404') || err.message.includes('NOT_FOUND') || errMsg.includes('no longer available') || errMsg.includes('not found')) {
+      extraTip = '<br><span style="font-size:0.85rem; color:#f87171;">💡 提示：所選模型不可用，請點選右上角設定 ⚙️ 切換為 Gemini 1.5 Flash 或 3.5 Flash-Lite。</span>';
+    } else if (err.message.includes('403') || err.message.includes('API_KEY_INVALID') || err.message.includes('PERMISSION_DENIED') || errMsg.includes('generative language api')) {
+      extraTip = '<br><span style="font-size:0.85rem; color:#fbbf24;">💡 提示：若使用 GCP 金鑰，請確認專案已啟用 Generative Language API。推薦改用 Google AI Studio 免費金鑰。</span>';
+    }
+    el.aiSummaryText.innerHTML = `<p style="color:var(--status-danger)">摘要生成錯誤：${err.message}${extraTip}</p>`;
     el.aiActionItemsText.innerHTML = '';
   }
 }
@@ -2103,7 +2132,14 @@ async function sendChatMessage() {
 
   } catch (err) {
     console.error('Chat 錯誤:', err);
-    updateChatMessage(aiMessageId, `<span style="color:var(--status-danger)">對話出錯：${err.message}</span>`);
+    let extraTip = '';
+    const errMsg = (err.message || '').toLowerCase();
+    if (err.message.includes('404') || err.message.includes('NOT_FOUND') || errMsg.includes('no longer available') || errMsg.includes('not found')) {
+      extraTip = '<br><span style="font-size:0.85rem; color:#f87171;">💡 提示：所選模型不可用，請點選右上角設定 ⚙️ 切換為 Gemini 1.5 Flash 或 3.5 Flash-Lite。</span>';
+    } else if (err.message.includes('403') || err.message.includes('API_KEY_INVALID') || err.message.includes('PERMISSION_DENIED') || errMsg.includes('generative language api')) {
+      extraTip = '<br><span style="font-size:0.85rem; color:#fbbf24;">💡 提示：若使用 GCP 金鑰，請確認專案已啟用 Generative Language API。推薦改用 Google AI Studio 免費金鑰。</span>';
+    }
+    updateChatMessage(aiMessageId, `<span style="color:var(--status-danger)">對話出錯：${err.message}${extraTip}</span>`);
   }
 }
 
