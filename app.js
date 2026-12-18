@@ -2567,6 +2567,25 @@ const A4_REPORT_CSS = `
   @page { size: A4; margin: 10mm; }
 `;
 
+// 判斷是否為手機/平板 (這些裝置無法穩定使用 window.print，改用 PDF 檔流程)
+function isMobileDevice() {
+  return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+// 動態載入外部腳本
+function loadScriptOnce(src) {
+  return new Promise((resolve, reject) => {
+    if (document.querySelector(`script[data-dyn="${src}"]`)) return resolve();
+    const sc = document.createElement('script');
+    sc.src = src;
+    sc.dataset.dyn = src;
+    sc.onload = () => resolve();
+    sc.onerror = () => reject(new Error('無法載入 PDF 元件，請確認網路連線'));
+    document.head.appendChild(sc);
+  });
+}
+
 // 顯示 A4 預覽全螢幕視窗
 function showA4Preview(title, reportHtml) {
   closeA4Preview();
@@ -2579,31 +2598,37 @@ function showA4Preview(title, reportHtml) {
     <div class="a4-preview-toolbar">
       <button type="button" id="a4CloseBtn" class="a4-preview-btn"><i class="fa-solid fa-xmark"></i> 關閉</button>
       <div class="a4-preview-actions">
-        <button type="button" id="a4DownloadBtn" class="a4-preview-btn"><i class="fa-solid fa-download"></i> 下載/分享報告</button>
-        <button type="button" id="a4PrintBtn" class="a4-preview-btn primary"><i class="fa-solid fa-print"></i> 列印 / 存成 PDF</button>
+        <button type="button" id="a4PdfBtn" class="a4-preview-btn primary"><i class="fa-solid fa-file-pdf"></i> 產生 PDF（分享/儲存）</button>
+        <button type="button" id="a4PrintBtn" class="a4-preview-btn"><i class="fa-solid fa-print"></i> 列印</button>
       </div>
     </div>
+    <div id="a4ResultBar" class="a4-result-bar" style="display:none;"></div>
     <div class="a4-preview-body">
-      <div class="a4-preview-sheet">${reportHtml}</div>
-      <p class="a4-preview-hint">💡 手機提示：按「列印 / 存成 PDF」後，iPhone 請在預覽縮圖上用兩指放大即可存成 PDF；若沒有反應，請按「下載/分享報告」，用瀏覽器開啟後再列印或分享。</p>
+      <div class="a4-preview-sheet" id="a4PreviewSheet">${reportHtml}</div>
+      <p class="a4-preview-hint">💡 按「產生 PDF」後，會產生真正的 PDF 檔，可直接分享到 LINE / 郵件，或儲存到「檔案」App。</p>
     </div>
   `;
   document.body.appendChild(overlay);
   document.body.classList.add('a4-preview-open');
 
   document.getElementById('a4CloseBtn').addEventListener('click', closeA4Preview);
+
   document.getElementById('a4PrintBtn').addEventListener('click', () => {
+    if (isMobileDevice()) {
+      showToast('手機請使用「產生 PDF」，再分享或儲存。', 'warning');
+      return;
+    }
     document.body.classList.remove('print-mode-slides');
     document.body.classList.add('print-mode-onepage');
     try {
       window.print();
     } catch (e) {
-      console.error('列印失敗:', e);
       document.body.classList.remove('print-mode-onepage');
-      showToast('此裝置不支援直接列印，請改用「下載/分享報告」。', 'warning');
+      showToast('無法直接列印，請改用「產生 PDF」。', 'warning');
     }
   });
-  document.getElementById('a4DownloadBtn').addEventListener('click', () => downloadA4Report(title, reportHtml));
+
+  document.getElementById('a4PdfBtn').addEventListener('click', () => generateA4Pdf(title));
 }
 
 function closeA4Preview() {
@@ -2612,37 +2637,108 @@ function closeA4Preview() {
   document.body.classList.remove('a4-preview-open', 'print-mode-onepage');
 }
 
-// 下載/分享獨立 HTML 報告 (可在任何瀏覽器開啟、列印或轉存 PDF)
-async function downloadA4Report(title, reportHtml) {
-  const safeTitle = escapeHtml(title || 'RECO 會議報告');
-  const html = `<!DOCTYPE html>
-<html lang="zh-Hant"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>${safeTitle}</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-<style>body{margin:0;background:#fff;}${A4_REPORT_CSS}</style></head>
-<body>${reportHtml}</body></html>`;
+// 產生真正的 PDF 檔 (html2canvas + jsPDF，中文以圖片方式嵌入，不會亂碼)
+async function generateA4Pdf(title) {
+  const btn = document.getElementById('a4PdfBtn');
+  const bar = document.getElementById('a4ResultBar');
+  const sheet = document.getElementById('a4PreviewSheet');
+  if (!sheet || !btn) return;
 
-  const fileName = `${(title || 'RECO會議報告').replace(/[\\/:*?"<>|]/g, '_')}_A4總覽.html`;
-  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const originalLabel = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 產生中...';
+  if (bar) { bar.style.display = 'none'; bar.innerHTML = ''; }
 
+  let stage;
   try {
-    const file = new File([blob], fileName, { type: 'text/html' });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file], title: title });
-      return;
-    }
-  } catch (e) {
-    if (e && e.name === 'AbortError') return;
-    console.warn('分享失敗，改用下載:', e);
-  }
+    await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+    await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
 
+    // 於畫面外建立固定寬度 (A4 約 794px) 的乾淨版面，避免受手機螢幕寬度影響
+    stage = document.createElement('div');
+    stage.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;background:#fff;z-index:-1;';
+    stage.innerHTML = `<style>${A4_REPORT_CSS} .print-notes-grid{grid-template-columns:1fr 1fr !important;}</style>` + sheet.innerHTML;
+    document.body.appendChild(stage);
+
+    // 依內容高度自動調整解析度，避免超出手機畫布上限
+    const w = 794;
+    const h = Math.max(stage.scrollHeight, 100);
+    const scale = Math.max(1, Math.min(2, Math.sqrt(12000000 / (w * h))));
+
+    const canvas = await html2canvas(stage, {
+      scale: scale,
+      backgroundColor: '#ffffff',
+      useCORS: true,
+      width: w,
+      windowWidth: w
+    });
+
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+    const pageW = 210;
+    const pageH = 297;
+    const pxPerMm = canvas.width / pageW;
+    const pagePx = Math.floor(pageH * pxPerMm);
+
+    let y = 0;
+    let page = 0;
+    while (y < canvas.height) {
+      const sliceH = Math.min(pagePx, canvas.height - y);
+      const pageCanvas = document.createElement('canvas');
+      pageCanvas.width = canvas.width;
+      pageCanvas.height = sliceH;
+      const ctx = pageCanvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+      ctx.drawImage(canvas, 0, y, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+      if (page > 0) pdf.addPage();
+      pdf.addImage(pageCanvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, pageW, sliceH / pxPerMm);
+      y += sliceH;
+      page++;
+    }
+
+    const blob = pdf.output('blob');
+    const fileName = `${(title || 'RECO會議報告').replace(/[\\/:*?"<>|]/g, '_')}_A4總覽.pdf`;
+    showA4PdfResult(blob, fileName, title);
+  } catch (err) {
+    console.error('產生 PDF 失敗:', err);
+    showToast('產生 PDF 失敗：' + (err && err.message ? err.message : err), 'error');
+  } finally {
+    if (stage) stage.remove();
+    btn.disabled = false;
+    btn.innerHTML = originalLabel;
+  }
+}
+
+// PDF 產生完成後，顯示「分享 / 開啟 / 下載」按鈕 (需使用者再點一次，iOS 才允許分享)
+function showA4PdfResult(blob, fileName, title) {
+  const bar = document.getElementById('a4ResultBar');
+  if (!bar) return;
+  const sizeMb = (blob.size / 1024 / 1024).toFixed(1);
+  const file = new File([blob], fileName, { type: 'application/pdf' });
+  const canShareFile = !!(navigator.canShare && navigator.canShare({ files: [file] }));
   const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
-  showToast('報告已下載，請用瀏覽器開啟後列印或分享。', 'success');
+
+  bar.style.display = 'flex';
+  bar.innerHTML = `
+    <span>✅ PDF 已完成 (${sizeMb} MB)</span>
+    ${canShareFile ? '<button type="button" id="a4ShareBtn" class="a4-preview-btn primary"><i class="fa-solid fa-share-nodes"></i> 分享 PDF</button>' : ''}
+    <button type="button" id="a4OpenBtn" class="a4-preview-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> 開啟 PDF</button>
+    <a id="a4SaveLink" class="a4-preview-btn" href="${url}" download="${fileName}"><i class="fa-solid fa-download"></i> 下載</a>
+  `;
+
+  const shareBtn = document.getElementById('a4ShareBtn');
+  if (shareBtn) {
+    shareBtn.addEventListener('click', async () => {
+      try {
+        await navigator.share({ files: [file], title: title || 'RECO 會議報告' });
+      } catch (e) {
+        if (e && e.name !== 'AbortError') showToast('分享失敗，請改用「開啟 PDF」或「下載」。', 'warning');
+      }
+    });
+  }
+  document.getElementById('a4OpenBtn').addEventListener('click', () => {
+    window.open(url, '_blank') || (window.location.href = url);
+  });
+  showToast('PDF 已產生，請點上方按鈕分享或儲存。', 'success');
 }

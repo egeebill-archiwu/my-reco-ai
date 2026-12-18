@@ -2218,3 +2218,9 @@ audio {
 @media print {
   .a4-preview-overlay { display: none !important; }
 }
+
+.a4-result-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 10px 12px; background: #065f46; color: #fff; font-size: 0.9rem;
+}
+.a4-result-bar .a4-preview-btn { text-decoration: none; display: inline-block; }
