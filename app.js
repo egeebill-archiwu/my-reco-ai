@@ -2496,7 +2496,7 @@ async function exportOnepageToPdf() {
         <div class="print-logo">
           <i class="fa-solid fa-microphone-lines"></i> RECO AI 會議總覽報告
         </div>
-        <h1>${title}</h1>
+        <h1>${escapeHtml(title)}</h1>
         <div class="print-meta">
           <span><i class="fa-solid fa-calendar-day"></i> 會議時間：${date}</span>
         </div>
@@ -2523,10 +2523,111 @@ async function exportOnepageToPdf() {
     </div>
   `;
 
-  // 設定列印類別為一頁總覽
-  document.body.classList.remove('print-mode-slides');
-  document.body.classList.add('print-mode-onepage');
+  // 顯示全螢幕預覽視窗 (手機/PWA 無法穩定直接呼叫列印，改由預覽視窗提供「列印/存成PDF」與「下載報告」)
+  showA4Preview(title, printContainer.innerHTML);
+}
 
-  // 調用列印
-  window.print();
+// A4 報告樣式 (同時用於預覽視窗與下載的獨立 HTML 檔)
+const A4_REPORT_CSS = `
+  .print-onepage-layout { font-family: 'Noto Sans TC','Inter',-apple-system,'Segoe UI',sans-serif; color:#1e293b; background:#fff; padding:20px; box-sizing:border-box; line-height:1.6; }
+  .print-onepage-layout .print-header { border-bottom:2px solid #0284c7; padding-bottom:12px; margin-bottom:20px; }
+  .print-onepage-layout .print-logo { font-size:14px; font-weight:700; color:#0284c7; margin-bottom:8px; }
+  .print-onepage-layout .print-header h1 { font-size:24px; margin:0 0 8px; color:#0f172a; }
+  .print-onepage-layout .print-meta { font-size:13px; color:#64748b; }
+  .print-onepage-layout .print-section { margin-bottom:20px; }
+  .print-onepage-layout .print-section h3 { font-size:17px; color:#0f172a; border-left:4px solid #0284c7; padding-left:8px; margin:0 0 10px; }
+  .print-onepage-layout .print-content { font-size:14px; color:#334155; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px 16px; }
+  .print-onepage-layout .print-content p { margin:0 0 8px; }
+  .print-onepage-layout .print-content ul, .print-onepage-layout .print-content ol { margin:0 0 8px; padding-left:22px; }
+  .print-onepage-layout .print-content li { margin-bottom:4px; }
+  .print-onepage-layout .print-content h1, .print-onepage-layout .print-content h2, .print-onepage-layout .print-content h3, .print-onepage-layout .print-content h4 { color:#0f172a; margin:10px 0 6px; font-size:15px; border:none; padding:0; }
+  .print-onepage-layout .print-notes-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .print-onepage-layout .print-note-card { background:#f1f5f9; border:1px solid #cbd5e1; border-radius:4px; padding:8px 12px; font-size:13px; display:flex; flex-direction:column; }
+  .print-onepage-layout .print-note-text { margin:0 0 6px; white-space:pre-wrap; }
+  .print-onepage-layout .print-note-time { font-size:11px; color:#94a3b8; }
+  .print-onepage-layout .no-notes { font-style:italic; color:#94a3b8; margin:0; }
+  .print-onepage-layout .print-footer { border-top:1px solid #e2e8f0; padding-top:8px; margin-top:24px; text-align:center; font-size:11px; color:#94a3b8; }
+  .print-onepage-layout input[type=checkbox] { margin-right:6px; }
+  @media (max-width:600px) { .print-onepage-layout .print-notes-grid { grid-template-columns:1fr; } }
+  @page { size: A4; margin: 10mm; }
+`;
+
+// 顯示 A4 預覽全螢幕視窗
+function showA4Preview(title, reportHtml) {
+  closeA4Preview();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'a4PreviewOverlay';
+  overlay.className = 'a4-preview-overlay';
+  overlay.innerHTML = `
+    <style>${A4_REPORT_CSS}</style>
+    <div class="a4-preview-toolbar">
+      <button type="button" id="a4CloseBtn" class="a4-preview-btn"><i class="fa-solid fa-xmark"></i> 關閉</button>
+      <div class="a4-preview-actions">
+        <button type="button" id="a4DownloadBtn" class="a4-preview-btn"><i class="fa-solid fa-download"></i> 下載/分享報告</button>
+        <button type="button" id="a4PrintBtn" class="a4-preview-btn primary"><i class="fa-solid fa-print"></i> 列印 / 存成 PDF</button>
+      </div>
+    </div>
+    <div class="a4-preview-body">
+      <div class="a4-preview-sheet">${reportHtml}</div>
+      <p class="a4-preview-hint">💡 手機提示：按「列印 / 存成 PDF」後，iPhone 請在預覽縮圖上用兩指放大即可存成 PDF；若沒有反應，請按「下載/分享報告」，用瀏覽器開啟後再列印或分享。</p>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  document.body.classList.add('a4-preview-open');
+
+  document.getElementById('a4CloseBtn').addEventListener('click', closeA4Preview);
+  document.getElementById('a4PrintBtn').addEventListener('click', () => {
+    document.body.classList.remove('print-mode-slides');
+    document.body.classList.add('print-mode-onepage');
+    try {
+      window.print();
+    } catch (e) {
+      console.error('列印失敗:', e);
+      document.body.classList.remove('print-mode-onepage');
+      showToast('此裝置不支援直接列印，請改用「下載/分享報告」。', 'warning');
+    }
+  });
+  document.getElementById('a4DownloadBtn').addEventListener('click', () => downloadA4Report(title, reportHtml));
+}
+
+function closeA4Preview() {
+  const old = document.getElementById('a4PreviewOverlay');
+  if (old) old.remove();
+  document.body.classList.remove('a4-preview-open', 'print-mode-onepage');
+}
+
+// 下載/分享獨立 HTML 報告 (可在任何瀏覽器開啟、列印或轉存 PDF)
+async function downloadA4Report(title, reportHtml) {
+  const safeTitle = escapeHtml(title || 'RECO 會議報告');
+  const html = `<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${safeTitle}</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<style>body{margin:0;background:#fff;}${A4_REPORT_CSS}</style></head>
+<body>${reportHtml}</body></html>`;
+
+  const fileName = `${(title || 'RECO會議報告').replace(/[\\/:*?"<>|]/g, '_')}_A4總覽.html`;
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+
+  try {
+    const file = new File([blob], fileName, { type: 'text/html' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: title });
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+    console.warn('分享失敗，改用下載:', e);
+  }
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  showToast('報告已下載，請用瀏覽器開啟後列印或分享。', 'success');
 }
