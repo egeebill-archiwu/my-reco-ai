@@ -2436,15 +2436,30 @@ function setupLockScreenSwipeGesture() {
 
 
 
-// 匯出 A4 一頁總覽 PDF (動態填充列印專用容器並調用列印)
+// 匯出 A4 一頁總覽 PDF：外層包裝，確保任何錯誤都會顯示給使用者 (不再靜默失敗)
 async function exportOnepageToPdf() {
+  try {
+    showToast('正在產生 A4 一頁總覽...', 'success');
+    await exportOnepageToPdfCore();
+  } catch (err) {
+    console.error('A4 一頁總覽失敗:', err);
+    showToast('A4 一頁總覽失敗：' + (err && err.message ? err.message : err), 'error');
+  }
+}
+
+async function exportOnepageToPdfCore() {
   if (!currentMeeting) {
     showToast('沒有可列印的會議資料！', 'error');
     return;
   }
 
-  const printContainer = document.getElementById('a4PrintContainer');
-  if (!printContainer) return;
+  let printContainer = document.getElementById('a4PrintContainer');
+  if (!printContainer) {
+    printContainer = document.createElement('div');
+    printContainer.id = 'a4PrintContainer';
+    printContainer.className = 'a4-print-container';
+    document.body.appendChild(printContainer);
+  }
 
   const title = el.meetingTitleInput ? el.meetingTitleInput.value.trim() : '未命名會議';
   const date = el.meetingDateText ? el.meetingDateText.textContent : '';

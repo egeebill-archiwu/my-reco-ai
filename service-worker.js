@@ -1,5 +1,5 @@
 // RECO AI - PWA Service Worker (支援離線啟動)
-const CACHE_NAME = 'reco-ai-cache-v32';
+const CACHE_NAME = 'reco-ai-cache-v33';
 const ASSETS = [
   './index.html',
   './style.css',
@@ -10,11 +10,15 @@ const ASSETS = [
   'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css'
 ];
 
-// 安裝並快取資�?self.addEventListener('install', (event) => {
+// 安裝並快取資源 (cache: 'reload' 強制繞過瀏覽器 HTTP 快取，確保抓到最新檔案)
+self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      console.log('快取靜態資源�?..');
-      return cache.addAll(ASSETS);
+      return Promise.all(ASSETS.map((url) =>
+        fetch(new Request(url, { cache: 'reload' }))
+          .then((res) => { if (res && res.ok) return cache.put(url, res); })
+          .catch(() => {})
+      ));
     })
   );
   self.skipWaiting();
@@ -27,7 +31,6 @@ self.addEventListener('activate', (event) => {
       return Promise.all(
         keys.map((key) => {
           if (key !== CACHE_NAME) {
-            console.log('刪除舊快�?', key);
             return caches.delete(key);
           }
         })
@@ -37,19 +40,19 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// 攔截請求，優先使用快�?self.addEventListener('fetch', (event) => {
-  // 只攔�?GET 請求
+// 攔截請求：網路優先 (永遠優先取得最新版)，離線時才使用快取
+self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
-  // 對於 API 請求或外部資源，優先連網，失敗再用快�?  event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      if (cachedResponse) {
-        return cachedResponse;
-      }
-      return fetch(event.request).catch(() => {
-        // 連網失敗
-        console.log('網路連線失敗，無法取得資�?', event.request.url);
-      });
-    })
+  event.respondWith(
+    fetch(event.request)
+      .then((res) => {
+        if (res && res.ok && event.request.url.startsWith(self.location.origin)) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(event.request, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(event.request))
   );
 });
