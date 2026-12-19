@@ -1924,6 +1924,7 @@ async function triggerSummaryGeneration(showAlert = true) {
 
     // 儲存至資料庫
     currentMeeting.summary = aiResult.summary;
+    currentMeeting.a4EditedHtml = null;
     currentMeeting.action_items = aiResult.action_items;
     await saveMeeting(currentMeeting);
 
@@ -2539,7 +2540,7 @@ async function exportOnepageToPdfCore() {
   `;
 
   // 顯示全螢幕預覽視窗 (手機/PWA 無法穩定直接呼叫列印，改由預覽視窗提供「列印/存成PDF」與「下載報告」)
-  showA4Preview(title, printContainer.innerHTML);
+  showA4Preview(title, currentMeeting.a4EditedHtml || printContainer.innerHTML, !!currentMeeting.a4EditedHtml);
 }
 
 // A4 報告樣式 (同時用於預覽視窗與下載的獨立 HTML 檔)
@@ -2586,8 +2587,8 @@ function loadScriptOnce(src) {
   });
 }
 
-// 顯示 A4 預覽全螢幕視窗
-function showA4Preview(title, reportHtml) {
+// 顯示 A4 預覽全螢幕視窗 (內容可直接點選修改，修改後可儲存並產生 PDF)
+function showA4Preview(title, reportHtml, isEdited) {
   closeA4Preview();
 
   const overlay = document.createElement('div');
@@ -2596,28 +2597,61 @@ function showA4Preview(title, reportHtml) {
   overlay.innerHTML = `
     <style>${A4_REPORT_CSS}</style>
     <div class="a4-preview-toolbar">
-      <button type="button" id="a4CloseBtn" class="a4-preview-btn"><i class="fa-solid fa-xmark"></i> 關閉</button>
-      <div class="a4-preview-actions">
+      <div class="a4-preview-row">
+        <button type="button" id="a4CloseBtn" class="a4-preview-btn"><i class="fa-solid fa-xmark"></i> 關閉</button>
+        <button type="button" id="a4SaveBtn" class="a4-preview-btn"><i class="fa-solid fa-floppy-disk"></i> 儲存修改</button>
+        <button type="button" id="a4ResetBtn" class="a4-preview-btn"><i class="fa-solid fa-rotate-left"></i> 還原原稿</button>
+      </div>
+      <div class="a4-preview-row">
         <button type="button" id="a4PdfBtn" class="a4-preview-btn primary"><i class="fa-solid fa-file-pdf"></i> 產生 PDF（分享/儲存）</button>
         <button type="button" id="a4PrintBtn" class="a4-preview-btn"><i class="fa-solid fa-print"></i> 列印</button>
       </div>
     </div>
     <div id="a4ResultBar" class="a4-result-bar" style="display:none;"></div>
     <div class="a4-preview-body">
-      <div class="a4-preview-sheet" id="a4PreviewSheet">${reportHtml}</div>
-      <p class="a4-preview-hint">💡 按「產生 PDF」後，會產生真正的 PDF 檔，可直接分享到 LINE / 郵件，或儲存到「檔案」App。</p>
+      <p class="a4-edit-tip">✏️ 可直接點選下方文字進行修改（錯字、聽錯的內容都能改）。改完按「儲存修改」，再按「產生 PDF」。${isEdited ? '（目前顯示的是您先前儲存的修改版）' : ''}</p>
+      <div class="a4-preview-sheet" id="a4PreviewSheet" contenteditable="true" spellcheck="false">${reportHtml}</div>
+      <p class="a4-preview-hint">💡 「儲存修改」會保存在這支手機的這場會議中；若重新生成 AI 摘要，修改版會被新的摘要取代。</p>
     </div>
   `;
   document.body.appendChild(overlay);
   document.body.classList.add('a4-preview-open');
 
-  document.getElementById('a4CloseBtn').addEventListener('click', closeA4Preview);
+  const sheet = document.getElementById('a4PreviewSheet');
 
-  document.getElementById('a4PrintBtn').addEventListener('click', () => {
+  const saveEdits = async (silent) => {
+    if (!currentMeeting) return;
+    try {
+      currentMeeting.a4EditedHtml = sheet.innerHTML;
+      await saveMeeting(currentMeeting);
+      if (!silent) showToast('修改已儲存！', 'success');
+    } catch (e) {
+      console.error('儲存修改失敗:', e);
+      showToast('儲存修改失敗：' + (e && e.message ? e.message : e), 'error');
+    }
+  };
+
+  document.getElementById('a4CloseBtn').addEventListener('click', closeA4Preview);
+  document.getElementById('a4SaveBtn').addEventListener('click', () => saveEdits(false));
+
+  document.getElementById('a4ResetBtn').addEventListener('click', async () => {
+    if (!confirm('要放棄所有手動修改，還原成 AI 產生的原稿嗎？')) return;
+    if (currentMeeting) {
+      currentMeeting.a4EditedHtml = null;
+      try { await saveMeeting(currentMeeting); } catch (e) { console.error(e); }
+    }
+    exportOnepageToPdf();
+  });
+
+  document.getElementById('a4PrintBtn').addEventListener('click', async () => {
     if (isMobileDevice()) {
       showToast('手機請使用「產生 PDF」，再分享或儲存。', 'warning');
       return;
     }
+    await saveEdits(true);
+    // 列印時改用 a4PrintContainer 呈現編輯後的內容
+    const pc = document.getElementById('a4PrintContainer');
+    if (pc) pc.innerHTML = sheet.innerHTML;
     document.body.classList.remove('print-mode-slides');
     document.body.classList.add('print-mode-onepage');
     try {
@@ -2628,7 +2662,10 @@ function showA4Preview(title, reportHtml) {
     }
   });
 
-  document.getElementById('a4PdfBtn').addEventListener('click', () => generateA4Pdf(title));
+  document.getElementById('a4PdfBtn').addEventListener('click', async () => {
+    await saveEdits(true);
+    generateA4Pdf(title);
+  });
 }
 
 function closeA4Preview() {
@@ -2647,7 +2684,7 @@ async function generateA4Pdf(title) {
   const originalLabel = btn.innerHTML;
   btn.disabled = true;
   btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 產生中...';
-  if (bar) { bar.style.display = 'none'; bar.innerHTML = ''; }
+  if (bar) { bar.style.display = 'none'; bar.style.background = ''; bar.innerHTML = ''; }
 
   let stage;
   try {
@@ -2702,7 +2739,13 @@ async function generateA4Pdf(title) {
     showA4PdfResult(blob, fileName, title);
   } catch (err) {
     console.error('產生 PDF 失敗:', err);
-    showToast('產生 PDF 失敗：' + (err && err.message ? err.message : err), 'error');
+    const msg = (err && err.message ? err.message : String(err));
+    showToast('產生 PDF 失敗：' + msg, 'error');
+    if (bar) {
+      bar.style.display = 'flex';
+      bar.style.background = '#991b1b';
+      bar.innerHTML = '<span>❌ 產生 PDF 失敗：' + escapeHtml(msg) + '</span>';
+    }
   } finally {
     if (stage) stage.remove();
     btn.disabled = false;
@@ -2725,6 +2768,7 @@ function showA4PdfResult(blob, fileName, title) {
     ${canShareFile ? '<button type="button" id="a4ShareBtn" class="a4-preview-btn primary"><i class="fa-solid fa-share-nodes"></i> 分享 PDF</button>' : ''}
     <button type="button" id="a4OpenBtn" class="a4-preview-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> 開啟 PDF</button>
     <a id="a4SaveLink" class="a4-preview-btn" href="${url}" download="${fileName}"><i class="fa-solid fa-download"></i> 下載</a>
+    <button type="button" id="a4CopyBtn" class="a4-preview-btn"><i class="fa-solid fa-copy"></i> 複製全文</button>
   `;
 
   const shareBtn = document.getElementById('a4ShareBtn');
@@ -2737,6 +2781,16 @@ function showA4PdfResult(blob, fileName, title) {
       }
     });
   }
+  document.getElementById('a4CopyBtn').addEventListener('click', async () => {
+    const sheetEl = document.getElementById('a4PreviewSheet');
+    const text = sheetEl ? sheetEl.innerText : '';
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('已複製全文，可直接貼到 LINE 傳送。', 'success');
+    } catch (e) {
+      showToast('複製失敗，請改用其他按鈕。', 'error');
+    }
+  });
   document.getElementById('a4OpenBtn').addEventListener('click', () => {
     window.open(url, '_blank') || (window.location.href = url);
   });

@@ -1,5 +1,5 @@
 // RECO AI - PWA Service Worker (支援離線啟動)
-const CACHE_NAME = 'reco-ai-cache-v34';
+const CACHE_NAME = 'reco-ai-cache-v35';
 const ASSETS = [
   './index.html',
   './style.css',
